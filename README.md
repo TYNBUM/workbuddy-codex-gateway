@@ -1,33 +1,80 @@
-# WorkBuddy → Codex 本地网关
+# WorkBuddy × Codex
 
-在 WorkBuddy 中开发、执行 skill，通过本机网关调用已经登录 ChatGPT 的 Codex 账号。模型返回的工具调用交回 WorkBuddy 执行，文件操作、skill、连接器仍使用 WorkBuddy 的运行环境。
+**在 WorkBuddy 里使用 Codex 订阅额度，支持工具调用和思考强度切换。**
 
-```text
-WorkBuddy 自定义模型
-        │ OpenAI Chat Completions（含流式响应、工具调用）
-        ▼
-127.0.0.1:18789 本地网关
-        │ Codex ChatGPT 登录身份
-        ▼
-Codex 模型服务
+[![Tests](https://github.com/TYNBUM/workbuddy-codex-gateway/actions/workflows/test.yml/badge.svg)](https://github.com/TYNBUM/workbuddy-codex-gateway/actions/workflows/test.yml)
+![Node.js 24.5+](https://img.shields.io/badge/Node.js-24.5%2B-417e38)
+![Windows](https://img.shields.io/badge/Windows-桌面端-0078d4)
+![No dependencies](https://img.shields.io/badge/npm_依赖-0-555555)
+
+已经订阅 Codex，但习惯在 WorkBuddy 里开发 skill、操作文件和使用连接器？这个本地网关把两者接起来：**Codex 负责模型推理，WorkBuddy 负责执行工具和运行 skill。** 配置到本网关的模型请求使用 Codex 账号额度，无需另填 OpenAI API Key。
+
+[三步开始](#三步开始) · [思考强度](#思考强度) · [常见问题](#常见问题) · [验证方法](VALIDATION.md)
+
+| 你想做的事 | 网关提供的能力 |
+| --- | --- |
+| 在熟悉的环境里开发 skill | 保留 WorkBuddy 的文件操作和工具执行流程 |
+| 使用已登录 Codex 的模型 | 读取本机 ChatGPT 登录身份，按账号权限调用 |
+| 按任务调整思考强度 | 同一个模型选择中 / 高 / 极高 / Max，转发实际强度参数 |
+| 确认接入是否真的可用 | 本地诊断、真实工具往返测试、逐档思考强度验证脚本 |
+
+下面是接入流程示意，工具执行结果会返回模型继续处理：
+
+```mermaid
+flowchart LR
+    W["WorkBuddy<br/>对话 · 文件 · skill · 连接器"] <-->|"流式回复 / 工具调用与结果"| G["本地网关<br/>127.0.0.1"]
+    G <-->|"本机 Codex 登录身份"| C["Codex<br/>模型推理 · 账号额度"]
+    style W fill:#eaf3ff,stroke:#3977c3,color:#172b4d
+    style G fill:#f0edff,stroke:#7963c7,color:#302453
+    style C fill:#e7f6ef,stroke:#36856b,color:#173c30
 ```
 
-网关通过 Codex backend 发送模型请求。该后端接口不是面向第三方网关的公开稳定 API，更新后可能需要调整。请求使用当前 Codex 账号的正常额度，并受该账号的模型权限、用量限制和限流约束；不会增加额度，也不会把 ChatGPT/Codex 额度变成 OpenAI API 余额。必须使用 ChatGPT 账号登录 Codex，API Key 登录不满足本项目的目标。
+> **使用边界：** 本项目使用非公开的 Codex backend，接口更新后可能需要调整。模型、思考档位与用量受你的账号权限和限额约束；网关不会增加额度。WorkBuddy 内置联网服务、连接器等仍按它们自身的规则运行。
 
-## 快速开始
+## 三步开始
 
-需要 Windows、Node.js **24.5 或更新版本**、已安装并完成 ChatGPT 登录的 Codex，以及 WorkBuddy 桌面端。项目不需要 `npm install`，仅使用 Node 内置模块。
+准备好 **Windows、Node.js 24.5+、WorkBuddy 桌面端**，并在本机 Codex 中完成 **ChatGPT 账号登录**。API Key 登录不适用。项目只使用 Node 内置模块，**不用运行 `npm install`**。
 
-1. 将 `gateway.config.example.json` 复制为 `gateway.config.json`，把 `models[].upstream` 中的 `REPLACE_WITH_YOUR_CODEX_MODEL` 替换为自己 Codex 账号可用的模型名。默认不指定代理，需要时设置自己的 `networkProxy`。
-2. 双击 `doctor.cmd` 检查 Node、Codex 登录与当前配置。首次尚未启动或写入 WorkBuddy 配置时出现对应“检查”提示正常。
-3. 双击 `configure.cmd`，向 `%USERPROFILE%\.workbuddy\models.json` 追加 Codex 模型，已有条目会保留。脚本自动备份原文件。
-4. 双击 `start.cmd`，网关在后台隐藏运行。默认地址为 `http://127.0.0.1:18789/v1`。
-5. 回到 WorkBuddy，在当前会话的模型选择器中**明确选择 Codex 自定义模型**。Auto 不保证使用新模型。若列表未刷新，完全退出 WorkBuddy 后重新打开。
-6. 先发送短文本，再让它在测试目录创建并读取一个文件，核验工具调用确实由 WorkBuddy 执行。
+### 1. 下载并填写模型
+
+[下载源码 ZIP](https://github.com/TYNBUM/workbuddy-codex-gateway/archive/refs/heads/main.zip) 并解压，也可以使用 Git：
+
+```powershell
+git clone https://github.com/TYNBUM/workbuddy-codex-gateway.git
+cd workbuddy-codex-gateway
+Copy-Item gateway.config.example.json gateway.config.json
+```
+
+用文本编辑器打开 `gateway.config.json`，把 `models[].upstream` 的 `REPLACE_WITH_YOUR_CODEX_MODEL` 换成**自己 Codex 账号可用的实际模型名**。可用模型请以 Codex 中的选择列表或现有模型配置为准。默认 `networkProxy` 为 `null`；需要代理时填入自己的地址。模板的四个思考档位也应按所选模型的支持情况调整，详见[思考强度](#思考强度)。
+
+### 2. 配置并启动网关
+
+在项目文件夹中依次双击 **`configure.cmd` → `start.cmd`**。
+
+`configure` 会备份 WorkBuddy 配置并追加 Codex 模型，保留已有条目；`start` 会在后台启动网关。默认地址是 `http://127.0.0.1:18789/v1`，本地连接密钥会自动配置。
+
+然后双击 **`doctor.cmd`** 检查登录、配置与服务状态。国际版或自定义配置路径请使用下方[命令](#命令)中的 `--workbuddy-config` 参数。
+
+### 3. 在 WorkBuddy 选择 Codex
+
+在当前会话的模型选择器里**明确选择新增的 Codex 模型**，开启思考模式后选择所需强度。Auto 不保证使用新模型；若列表未刷新，完全退出 WorkBuddy 后重新打开。
+
+先发送一句简单问候，再打开一个空的测试目录，发送下面这条请求，验证文件工具能否正常执行：
+
+> 请在当前测试目录创建 gateway-smoke-test.txt，内容为 hello from Codex；如果文件已存在则不要覆盖。然后读取这个文件并告诉我读到的内容。
+
+这一步成功后，就可以在 WorkBuddy 中继续开发和执行你的 skill。仅“测试连接”成功不代表文件工具已经验证。
+
+<details>
+<summary>配置保存在哪里？如何停止？</summary>
 
 如果没有手动复制配置，首次执行 `configure`、`start` 或 `doctor` 会从模板创建默认配置文件，并提示填写模型名。`gateway.config.json` 属于个人配置，已加入 `.gitignore`；仓库只包含不带账号凭据和个人代理设置的模板。
 
+默认写入 `%USERPROFILE%\.workbuddy\models.json`，不需要把 Codex token 手动粘贴进 WorkBuddy。
+
 关闭 WorkBuddy 不会自动关闭网关；不用时双击 `stop.cmd`。启动时会识别现有服务，停止时只向身份匹配的本网关发送带鉴权的关闭请求，不根据旧 PID 强杀进程。
+
+</details>
 
 ## 命令
 
